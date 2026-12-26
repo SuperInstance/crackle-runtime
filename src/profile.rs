@@ -1,6 +1,6 @@
-use std::time::Duration;
 #[cfg(feature = "serde")]
-use serde::{Serialize, Deserialize};
+use serde::{Deserialize, Serialize};
+use std::time::Duration;
 
 /// How fast the kiln cools — controls pattern sensitivity.
 ///
@@ -79,7 +79,7 @@ impl CoolingRate {
 pub struct ThermalProfile {
     /// The cooling rate.
     pub rate: CoolingRate,
-    /// Maximum time to spend in cooling phase per task.
+    /// A limit you may read back. The kiln does not enforce it.
     pub max_cooling_duration: Duration,
     /// Whether to enable clustering pattern detection.
     pub detect_clustering: bool,

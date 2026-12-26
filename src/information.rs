@@ -12,76 +12,57 @@
 //! - Schreiber (2000), "Measuring Information Transfer"
 //! - Bandt & Pompe (2002), "Permutation Entropy"
 
+/// The most bins any function here accepts.
+const MAX_BINS: usize = 1 << 16;
+
+fn usable(values: &[f64], bins: usize) -> bool {
+    bins <= MAX_BINS && values.iter().all(|v| v.is_finite())
+}
+
+fn range<'a>(values: impl Iterator<Item = &'a f64>) -> (f64, f64) {
+    values.fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), &v| {
+        (lo.min(v), hi.max(v))
+    })
+}
+
+/// The equal-width bin of `v` in `min..=max`. Halves avoid overflow of `max - min`.
+fn bin_of(v: f64, min: f64, max: f64, bins: usize) -> usize {
+    if max <= min {
+        return 0;
+    }
+    let at = (v / 2.0 - min / 2.0) / (max / 2.0 - min / 2.0);
+    ((at * bins as f64) as usize).min(bins - 1)
+}
+
+fn counts_in(values: &[f64], min: f64, max: f64, bins: usize) -> Vec<usize> {
+    let mut counts = vec![0usize; bins];
+    for &v in values {
+        counts[bin_of(v, min, max, bins)] += 1;
+    }
+    counts
+}
+
 /// Discretize continuous values into `bins` equal-width bins and return histogram counts.
 fn histogram(values: &[f64], bins: usize) -> Vec<usize> {
     if values.is_empty() || bins == 0 {
         return vec![];
     }
-    let min = values.iter().cloned().fold(f64::INFINITY, f64::min);
-    let max = values.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
-
-    if (max - min).abs() < f64::EPSILON {
-        // All values identical — one bin gets everything
-        let mut counts = vec![0usize; bins];
-        if bins > 0 {
-            counts[0] = values.len();
-        }
-        return counts;
-    }
-
-    let width = (max - min) / bins as f64;
-    let mut counts = vec![0usize; bins];
-
-    for &v in values {
-        let idx = ((v - min) / width).floor() as usize;
-        // Clamp to last bin for the max value
-        let idx = idx.min(bins - 1);
-        counts[idx] += 1;
-    }
-
-    counts
+    let (min, max) = range(values.iter());
+    counts_in(values, min, max, bins)
 }
 
-/// Discretize two variables jointly into a 2D histogram.
-fn histogram_2d(x: &[f64], y: &[f64], bins: usize) -> Vec<Vec<usize>> {
-    let n = x.len().min(y.len());
-    if n == 0 || bins == 0 {
-        return vec![];
+/// Entropy in bits of the observed keys.
+fn entropy_of<K: Ord>(keys: impl Iterator<Item = K>) -> f64 {
+    let mut counts = std::collections::BTreeMap::new();
+    let mut total = 0usize;
+    for k in keys {
+        *counts.entry(k).or_insert(0usize) += 1;
+        total += 1;
     }
-
-    let x_min = x[..n].iter().cloned().fold(f64::INFINITY, f64::min);
-    let x_max = x[..n].iter().cloned().fold(f64::NEG_INFINITY, f64::max);
-    let y_min = y[..n].iter().cloned().fold(f64::INFINITY, f64::min);
-    let y_max = y[..n].iter().cloned().fold(f64::NEG_INFINITY, f64::max);
-
-    let x_width = if (x_max - x_min).abs() < f64::EPSILON {
-        1.0
-    } else {
-        (x_max - x_min) / bins as f64
-    };
-    let y_width = if (y_max - y_min).abs() < f64::EPSILON {
-        1.0
-    } else {
-        (y_max - y_min) / bins as f64
-    };
-
-    let mut counts = vec![vec![0usize; bins]; bins];
-
-    for i in 0..n {
-        let xi = if (x_max - x_min).abs() < f64::EPSILON {
-            0
-        } else {
-            (((x[i] - x_min) / x_width).floor() as usize).min(bins - 1)
-        };
-        let yi = if (y_max - y_min).abs() < f64::EPSILON {
-            0
-        } else {
-            (((y[i] - y_min) / y_width).floor() as usize).min(bins - 1)
-        };
-        counts[xi][yi] += 1;
-    }
-
-    counts
+    counts.values().fold(0.0, |h, &c| {
+        let p = c as f64 / total as f64;
+        h - p * p.log2()
+    })
 }
 
 /// Compute Shannon entropy of a set of continuous values.
@@ -107,6 +88,9 @@ pub fn entropy(values: &[f64], bins: usize) -> f64 {
     if values.is_empty() || bins == 0 {
         return 0.0;
     }
+    if !usable(values, bins) {
+        return f64::NAN;
+    }
 
     let counts = histogram(values, bins);
     let total = values.len() as f64;
@@ -131,20 +115,11 @@ pub fn joint_entropy(x: &[f64], y: &[f64], bins: usize) -> f64 {
         return 0.0;
     }
 
-    let counts = histogram_2d(x, y, bins);
-    let total = n as f64;
-
-    let mut h = 0.0;
-    for row in &counts {
-        for &c in row {
-            if c > 0 {
-                let p = c as f64 / total;
-                h -= p * p.log2();
-            }
-        }
+    if !usable(&x[..n], bins) || !usable(&y[..n], bins) {
+        return f64::NAN;
     }
-
-    h
+    let (a, b) = (discretize(&x[..n], bins), discretize(&y[..n], bins));
+    entropy_of(a.into_iter().zip(b))
 }
 
 /// Compute mutual information between two variables.
@@ -173,9 +148,12 @@ pub fn mutual_information(x: &[f64], y: &[f64], bins: usize) -> f64 {
         return 0.0;
     }
 
-    let hx = entropy(x, bins);
-    let hy = entropy(y, bins);
+    let hx = entropy(&x[..n], bins);
+    let hy = entropy(&y[..n], bins);
     let hxy = joint_entropy(x, y, bins);
+    if hxy.is_nan() {
+        return f64::NAN;
+    }
 
     // MI is non-negative; numerical issues can make it slightly negative
     (hx + hy - hxy).max(0.0)
@@ -196,7 +174,8 @@ pub fn mutual_information(x: &[f64], y: &[f64], bins: usize) -> f64 {
 ///
 /// # Returns
 ///
-/// KL divergence in bits. Returns `f64::INFINITY` if P has support where Q doesn't.
+/// KL divergence in bits, over bins shared by both samples. Returns
+/// `f64::INFINITY` if P has support where Q doesn't.
 ///
 /// # Reference
 ///
@@ -206,8 +185,12 @@ pub fn kl_divergence(current: &[f64], baseline: &[f64], bins: usize) -> f64 {
         return 0.0;
     }
 
-    let p_counts = histogram(current, bins);
-    let q_counts = histogram(baseline, bins);
+    if !usable(current, bins) || !usable(baseline, bins) {
+        return f64::NAN;
+    }
+    let (min, max) = range(current.iter().chain(baseline));
+    let p_counts = counts_in(current, min, max, bins);
+    let q_counts = counts_in(baseline, min, max, bins);
 
     let p_total = current.len() as f64;
     let q_total = baseline.len() as f64;
@@ -243,14 +226,20 @@ pub fn kl_divergence(current: &[f64], baseline: &[f64], bins: usize) -> f64 {
 ///
 /// # Returns
 ///
-/// JSD in bits (symmetric, bounded by `log₂(bins)`).
+/// JSD in bits: symmetric, between 0 and 1. Both samples are cut into the same
+/// bins, spanning the smallest to the largest value of either. NaN for
+/// non-finite input or more than 65536 bins (this holds for every function here).
 pub fn jsd(p: &[f64], q: &[f64], bins: usize) -> f64 {
     if p.is_empty() || q.is_empty() || bins == 0 {
         return 0.0;
     }
 
-    let p_counts = histogram(p, bins);
-    let q_counts = histogram(q, bins);
+    if !usable(p, bins) || !usable(q, bins) {
+        return f64::NAN;
+    }
+    let (min, max) = range(p.iter().chain(q));
+    let p_counts = counts_in(p, min, max, bins);
+    let q_counts = counts_in(q, min, max, bins);
 
     let p_total = p.len() as f64;
     let q_total = q.len() as f64;
@@ -297,53 +286,43 @@ pub fn jsd(p: &[f64], q: &[f64], bins: usize) -> f64 {
 /// Schreiber (2000), "Measuring Information Transfer"
 pub fn transfer_entropy(x: &[f64], y: &[f64], lag: usize, bins: usize) -> f64 {
     let n = x.len().min(y.len());
-    if n <= lag + 1 || bins == 0 {
+    if n < 2 || lag >= n - 1 || bins == 0 {
         return 0.0;
     }
+    if !usable(&x[..n], bins) || !usable(&y[..n], bins) {
+        return f64::NAN;
+    }
 
-    // Build triplets: (y_{t+1}, x_t, y_t) for t = 0..n-lag-1
-    let m = n - lag;
-    let y_future: Vec<f64> = (lag..n).map(|t| y[t]).collect();
-    let x_past: Vec<f64> = (0..m).map(|t| x[t]).collect();
-    let y_past: Vec<f64> = (0..m).map(|t| y[t]).collect();
+    let (x, y) = (discretize(&x[..n], bins), discretize(&y[..n], bins));
+    let t = || (0..n - lag).map(|t| (y[t + lag], x[t], y[t]));
 
-    // TE = H(Y_{t+1}, X_t, Y_t) - H(X_t, Y_t) - H(Y_{t+1}, Y_t) + H(Y_t)
-    // We compute this via 3D and 2D histograms
-    let h_yxy = entropy_3d(&y_future, &x_past, &y_past, bins);
-    let h_xy = joint_entropy(&x_past, &y_past, bins);
-    let h_yy = joint_entropy(&y_future, &y_past, bins);
-    let h_y = entropy(&y_past, bins);
-
-    (h_yxy - h_xy - h_yy + h_y).max(0.0)
+    // TE = H(X_t, Y_t) + H(Y_{t+lag}, Y_t) - H(Y_t) - H(Y_{t+lag}, X_t, Y_t)
+    let te = entropy_of(t().map(|a| (a.1, a.2))) + entropy_of(t().map(|a| (a.0, a.2)))
+        - entropy_of(t().map(|a| a.2))
+        - entropy_of(t());
+    te.max(0.0)
 }
 
-/// Compute 3D joint entropy for three variables.
+#[cfg(test)]
+fn histogram_2d(x: &[f64], y: &[f64], bins: usize) -> Vec<Vec<usize>> {
+    if x.is_empty() || y.is_empty() {
+        return vec![];
+    }
+    let mut counts = vec![vec![0usize; bins]; bins];
+    for (i, j) in discretize(x, bins).into_iter().zip(discretize(y, bins)) {
+        counts[i][j] += 1;
+    }
+    counts
+}
+
+#[cfg(test)]
 fn entropy_3d(a: &[f64], b: &[f64], c: &[f64], bins: usize) -> f64 {
-    let n = a.len().min(b.len()).min(c.len());
-    if n == 0 || bins == 0 {
-        return 0.0;
-    }
-
-    // Discretize each variable
-    let a_disc = discretize(&a[..n], bins);
-    let b_disc = discretize(&b[..n], bins);
-    let c_disc = discretize(&c[..n], bins);
-
-    // Count joint occurrences using a flat map
-    let mut counts = std::collections::HashMap::new();
-    for i in 0..n {
-        let key = (a_disc[i], b_disc[i], c_disc[i]);
-        *counts.entry(key).or_insert(0usize) += 1;
-    }
-
-    let total = n as f64;
-    let mut h = 0.0;
-    for &c in counts.values() {
-        let p = c as f64 / total;
-        h -= p * p.log2();
-    }
-
-    h
+    let (a, b, c) = (
+        discretize(a, bins),
+        discretize(b, bins),
+        discretize(c, bins),
+    );
+    entropy_of(a.into_iter().zip(b).zip(c))
 }
 
 /// Discretize values into bin indices.
@@ -352,18 +331,8 @@ fn discretize(values: &[f64], bins: usize) -> Vec<usize> {
         return vec![];
     }
 
-    let min = values.iter().cloned().fold(f64::INFINITY, f64::min);
-    let max = values.iter().cloned().fold(f64::NEG_INFINITY, f64::max);
-
-    if (max - min).abs() < f64::EPSILON {
-        return vec![0; values.len()];
-    }
-
-    let width = (max - min) / bins as f64;
-    values
-        .iter()
-        .map(|&v| ((v - min) / width).floor() as usize).map(|idx| idx.min(bins - 1))
-        .collect()
+    let (min, max) = range(values.iter());
+    values.iter().map(|&v| bin_of(v, min, max, bins)).collect()
 }
 
 /// Compute permutation entropy of a time series.
@@ -374,7 +343,7 @@ fn discretize(values: &[f64], bins: usize) -> Vec<usize> {
 /// # Arguments
 ///
 /// * `values` - The time series to analyze
-/// * `order` - Embedding dimension (typically 3–7). Must be >= 2.
+/// * `order` - Embedding dimension (typically 3–7). Must be 2 to 20; more gives NaN.
 ///
 /// # Returns
 ///
@@ -389,24 +358,12 @@ pub fn permutation_entropy(values: &[f64], order: usize) -> f64 {
         return 0.0;
     }
 
+    // 20! is the largest factorial that fits, so longer windows are not supported.
+    if order > 20 || values.iter().any(|v| v.is_nan()) {
+        return f64::NAN;
+    }
     let n_patterns = factorial(order);
-    let mut pattern_counts = vec![0usize; n_patterns];
-
-    let n = values.len() - order + 1;
-    for i in 0..n {
-        let window = &values[i..i + order];
-        let idx = ordinal_pattern_index(window);
-        pattern_counts[idx] += 1;
-    }
-
-    let total = n as f64;
-    let mut h = 0.0;
-    for &c in &pattern_counts {
-        if c > 0 {
-            let p = c as f64 / total;
-            h -= p * p.log2();
-        }
-    }
+    let h = entropy_of(values.windows(order).map(ordinal_pattern_index));
 
     // Normalize by log2(n_patterns!)
     let max_h = (n_patterns as f64).log2();
@@ -604,7 +561,11 @@ mod tests {
         let y: Vec<f64> = x.iter().map(|v| v * v).collect();
         let mi = mutual_information(&x, &y, 10);
         // Should detect the dependence
-        assert!(mi > 0.5, "MI should detect nonlinear dependence, got {}", mi);
+        assert!(
+            mi > 0.5,
+            "MI should detect nonlinear dependence, got {}",
+            mi
+        );
     }
 
     #[test]
@@ -715,9 +676,7 @@ mod tests {
         // X causes Y with lag 1: Y[t+1] = X[t]
         let x: Vec<f64> = (0..50).map(|i| (i % 4) as f64).collect();
         let mut y = vec![0.0; 50];
-        for i in 1..50 {
-            y[i] = x[i - 1];
-        }
+        y[1..].copy_from_slice(&x[..49]);
         let te_xy = transfer_entropy(&x, &y, 1, 4);
         let te_yx = transfer_entropy(&y, &x, 1, 4);
         // X→Y should be stronger than Y→X
@@ -753,7 +712,12 @@ mod tests {
         let te_xy = transfer_entropy(&x, &y, 2, 5);
         let te_yx = transfer_entropy(&y, &x, 2, 5);
         // X→Y should be stronger than Y→X
-        assert!(te_xy > 0.0 || te_xy >= te_yx, "X→Y = {}, Y→X = {}", te_xy, te_yx);
+        assert!(
+            te_xy > 0.0 || te_xy >= te_yx,
+            "X→Y = {}, Y→X = {}",
+            te_xy,
+            te_yx
+        );
     }
 
     // ── Permutation entropy tests ──
@@ -803,7 +767,7 @@ mod tests {
     fn pe_normalized_between_0_and_1() {
         let values: Vec<f64> = (0..50).map(|i| (i as f64).sin()).collect();
         let pe = permutation_entropy(&values, 4);
-        assert!(pe >= 0.0 && pe <= 1.0);
+        assert!((0.0..=1.0).contains(&pe));
     }
 
     #[test]
@@ -879,7 +843,10 @@ mod tests {
     #[test]
     fn entropy_peaked_vs_flat() {
         // Peaked: most values in one bin
-        let peaked: Vec<f64> = (0..100).map(|_| 5.0).chain(vec![1.0, 2.0, 8.0, 9.0]).collect();
+        let peaked: Vec<f64> = (0..100)
+            .map(|_| 5.0)
+            .chain(vec![1.0, 2.0, 8.0, 9.0])
+            .collect();
         // Flat: spread across bins
         let flat: Vec<f64> = (0..100).map(|i| i as f64).collect();
 

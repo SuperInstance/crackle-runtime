@@ -1,6 +1,6 @@
-use std::fmt;
 #[cfg(feature = "serde")]
-use serde::{Serialize, Deserialize};
+use serde::{Deserialize, Serialize};
+use std::fmt;
 
 /// Errors that can occur during crackle runtime operations.
 #[derive(Debug)]
@@ -20,7 +20,9 @@ impl fmt::Display for CrackleError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             CrackleError::TaskPanicked(msg) => write!(f, "task panicked: {msg}"),
-            CrackleError::KilnCooled => write!(f, "kiln has already cooled and cannot accept new tasks"),
+            CrackleError::KilnCooled => {
+                write!(f, "kiln has already cooled and cannot accept new tasks")
+            }
             CrackleError::InvalidProfile(msg) => write!(f, "invalid thermal profile: {msg}"),
             CrackleError::DetectionFailed(msg) => write!(f, "pattern detection failed: {msg}"),
         }

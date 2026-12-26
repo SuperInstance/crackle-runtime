@@ -1,12 +1,13 @@
-use crate::task::{CrackleTask, TaskMetadata, TaskOutput, Timestamp};
-use crate::patterns::{
-    ClusteringPattern, ConservationPattern, CorrelationPattern, CracklePattern, PhaseTransitionPattern,
-};
-use crate::profile::ThermalProfile;
 use crate::error::CrackleError;
 use crate::information::{entropy, jsd, kl_divergence, mutual_information, permutation_entropy};
+use crate::patterns::{
+    ClusteringPattern, ConservationPattern, CorrelationPattern, CracklePattern,
+    PhaseTransitionPattern,
+};
+use crate::profile::ThermalProfile;
+use crate::task::{CrackleTask, TaskMetadata, TaskOutput, Timestamp};
 #[cfg(feature = "serde")]
-use serde::{Serialize, Deserialize};
+use serde::{Deserialize, Serialize};
 
 /// A completed task entry stored in the kiln.
 #[derive(Debug, Clone)]
@@ -38,6 +39,9 @@ impl TaskEntry {
 /// The kiln — the runtime that fires tasks and cools them to detect patterns.
 ///
 /// Like a pottery kiln, this runtime has two distinct phases:
+///
+/// The kiln keeps each recorded task's metrics, not the task itself, so it does
+/// not call [`CrackleTask::cool`].
 ///
 /// 1. **Firing**: Tasks execute (`fire()`), producing outputs and metrics.
 ///    This is the hot phase — the work gets done.
@@ -112,7 +116,10 @@ impl Kiln {
     /// # Errors
     ///
     /// Returns [`CrackleError::KilnCooled`] if called after `cool()`.
-    pub fn fire_and_record<T: CrackleTask>(&mut self, task: T) -> crate::Result<TaskOutput<T::Output>> {
+    pub fn fire_and_record<T: CrackleTask>(
+        &mut self,
+        task: T,
+    ) -> crate::Result<TaskOutput<T::Output>> {
         if self.cooled {
             return Err(CrackleError::KilnCooled);
         }
@@ -147,7 +154,10 @@ impl Kiln {
     /// # Errors
     ///
     /// Returns the first error encountered. Already-fired tasks are still recorded.
-    pub fn fire_all<T: CrackleTask>(&mut self, tasks: Vec<T>) -> crate::Result<Vec<TaskOutput<T::Output>>> {
+    pub fn fire_all<T: CrackleTask>(
+        &mut self,
+        tasks: Vec<T>,
+    ) -> crate::Result<Vec<TaskOutput<T::Output>>> {
         tasks
             .into_iter()
             .map(|task| self.fire_and_record(task))
@@ -192,7 +202,8 @@ impl Kiln {
         }
 
         let labels: Vec<String> = self.entries.iter().map(|e| e.label.clone()).collect();
-        let metrics: Vec<Vec<(String, f64)>> = self.entries.iter().map(|e| e.all_metrics()).collect();
+        let metrics: Vec<Vec<(String, f64)>> =
+            self.entries.iter().map(|e| e.all_metrics()).collect();
 
         // Run each task's cool() phase — set cooled timestamps
         let cooled_ts = Timestamp::now();
@@ -201,11 +212,8 @@ impl Kiln {
         }
 
         if self.profile.detect_clustering {
-            let p = ClusteringPattern::detect(
-                &labels,
-                &metrics,
-                self.profile.rate.cluster_threshold(),
-            );
+            let p =
+                ClusteringPattern::detect(&labels, &metrics, self.profile.rate.cluster_threshold());
             patterns.extend(p);
         }
 
@@ -237,7 +245,11 @@ impl Kiln {
         }
 
         // Sort by confidence descending
-        patterns.sort_by(|a, b| b.confidence().partial_cmp(&a.confidence()).unwrap_or(std::cmp::Ordering::Equal));
+        patterns.sort_by(|a, b| {
+            b.confidence()
+                .partial_cmp(&a.confidence())
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
 
         patterns
     }
@@ -268,9 +280,8 @@ impl Kiln {
     ///
     /// * `bins` - Number of bins for discretization (typically 10)
     ///
-    /// # Panics
-    ///
-    /// Panics if there are no metric names (empty kiln).
+    /// Rows and columns are the metric names in sorted order. An empty kiln
+    /// gives an empty matrix.
     pub fn mi_matrix(&self, bins: usize) -> Vec<Vec<f64>> {
         let metric_names = self.collect_metric_names();
         let n = metric_names.len();
@@ -278,28 +289,28 @@ impl Kiln {
             return vec![];
         }
 
-        // Extract values for each metric
-        let metric_values: Vec<Vec<f64>> = metric_names
-            .iter()
-            .map(|name| {
-                self.entries
-                    .iter()
-                    .filter_map(|e| {
-                        e.all_metrics()
-                            .iter()
-                            .find(|(n, _)| n == name)
-                            .map(|(_, v)| *v)
-                    })
-                    .collect()
-            })
-            .collect();
+        let rows: Vec<Vec<(String, f64)>> = self.entries.iter().map(|e| e.all_metrics()).collect();
+        let value = |row: &[(String, f64)], name: &str| {
+            row.iter().find(|(n, _)| n == name).map(|(_, v)| *v)
+        };
 
         let mut matrix = vec![vec![0.0f64; n]; n];
 
         for i in 0..n {
-            matrix[i][i] = entropy(&metric_values[i], bins);
+            let own: Vec<f64> = rows
+                .iter()
+                .filter_map(|r| value(r, &metric_names[i]))
+                .collect();
+            matrix[i][i] = entropy(&own, bins);
             for j in (i + 1)..n {
-                let mi = mutual_information(&metric_values[i], &metric_values[j], bins);
+                // Pair values by task: only tasks that report both metrics count.
+                let (x, y): (Vec<f64>, Vec<f64>) = rows
+                    .iter()
+                    .filter_map(|r| {
+                        Some((value(r, &metric_names[i])?, value(r, &metric_names[j])?))
+                    })
+                    .unzip();
+                let mi = mutual_information(&x, &y, bins);
                 matrix[i][j] = mi;
                 matrix[j][i] = mi;
             }
@@ -423,7 +434,7 @@ impl Kiln {
 
     /// Collect all unique metric names across all entries.
     fn collect_metric_names(&self) -> Vec<String> {
-        let mut names = std::collections::HashSet::new();
+        let mut names = std::collections::BTreeSet::new();
         for entry in &self.entries {
             for (name, _) in entry.all_metrics() {
                 names.insert(name.clone());
