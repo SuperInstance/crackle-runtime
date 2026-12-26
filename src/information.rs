@@ -362,7 +362,8 @@ fn discretize(values: &[f64], bins: usize) -> Vec<usize> {
     let width = (max - min) / bins as f64;
     values
         .iter()
-        .map(|&v| ((v - min) / width).floor() as usize).map(|idx| idx.min(bins - 1))
+        .map(|&v| ((v - min) / width).floor() as usize)
+        .map(|idx| idx.min(bins - 1))
         .collect()
 }
 
@@ -604,7 +605,11 @@ mod tests {
         let y: Vec<f64> = x.iter().map(|v| v * v).collect();
         let mi = mutual_information(&x, &y, 10);
         // Should detect the dependence
-        assert!(mi > 0.5, "MI should detect nonlinear dependence, got {}", mi);
+        assert!(
+            mi > 0.5,
+            "MI should detect nonlinear dependence, got {}",
+            mi
+        );
     }
 
     #[test]
@@ -753,7 +758,12 @@ mod tests {
         let te_xy = transfer_entropy(&x, &y, 2, 5);
         let te_yx = transfer_entropy(&y, &x, 2, 5);
         // X→Y should be stronger than Y→X
-        assert!(te_xy > 0.0 || te_xy >= te_yx, "X→Y = {}, Y→X = {}", te_xy, te_yx);
+        assert!(
+            te_xy > 0.0 || te_xy >= te_yx,
+            "X→Y = {}, Y→X = {}",
+            te_xy,
+            te_yx
+        );
     }
 
     // ── Permutation entropy tests ──
@@ -879,7 +889,10 @@ mod tests {
     #[test]
     fn entropy_peaked_vs_flat() {
         // Peaked: most values in one bin
-        let peaked: Vec<f64> = (0..100).map(|_| 5.0).chain(vec![1.0, 2.0, 8.0, 9.0]).collect();
+        let peaked: Vec<f64> = (0..100)
+            .map(|_| 5.0)
+            .chain(vec![1.0, 2.0, 8.0, 9.0])
+            .collect();
         // Flat: spread across bins
         let flat: Vec<f64> = (0..100).map(|i| i as f64).collect();
 

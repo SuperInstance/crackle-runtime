@@ -1,6 +1,6 @@
-use std::fmt;
 #[cfg(feature = "serde")]
-use serde::{Serialize, Deserialize};
+use serde::{Deserialize, Serialize};
+use std::fmt;
 
 /// The kind of pattern detected during cooling.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -145,7 +145,10 @@ impl ClusteringPattern {
             }
 
             if cluster.len() > 1 {
-                let labels: Vec<String> = cluster.iter().map(|&idx| task_labels[idx].clone()).collect();
+                let labels: Vec<String> = cluster
+                    .iter()
+                    .map(|&idx| task_labels[idx].clone())
+                    .collect();
                 let avg_dist = Self::avg_cluster_distance(&cluster, task_metrics);
                 patterns.push(
                     CracklePattern::new(
@@ -407,11 +410,8 @@ impl CorrelationPattern {
 
                 let corr = Self::pearson_correlation(&pairs);
                 if corr.abs() >= threshold {
-                    let involved: Vec<String> = task_labels
-                        .iter()
-                        .take(pairs.len())
-                        .cloned()
-                        .collect();
+                    let involved: Vec<String> =
+                        task_labels.iter().take(pairs.len()).cloned().collect();
                     patterns.push(
                         CracklePattern::new(
                             PatternKind::Correlation,

@@ -1,12 +1,13 @@
-use crate::task::{CrackleTask, TaskMetadata, TaskOutput, Timestamp};
-use crate::patterns::{
-    ClusteringPattern, ConservationPattern, CorrelationPattern, CracklePattern, PhaseTransitionPattern,
-};
-use crate::profile::ThermalProfile;
 use crate::error::CrackleError;
 use crate::information::{entropy, jsd, kl_divergence, mutual_information, permutation_entropy};
+use crate::patterns::{
+    ClusteringPattern, ConservationPattern, CorrelationPattern, CracklePattern,
+    PhaseTransitionPattern,
+};
+use crate::profile::ThermalProfile;
+use crate::task::{CrackleTask, TaskMetadata, TaskOutput, Timestamp};
 #[cfg(feature = "serde")]
-use serde::{Serialize, Deserialize};
+use serde::{Deserialize, Serialize};
 
 /// A completed task entry stored in the kiln.
 #[derive(Debug, Clone)]
@@ -112,7 +113,10 @@ impl Kiln {
     /// # Errors
     ///
     /// Returns [`CrackleError::KilnCooled`] if called after `cool()`.
-    pub fn fire_and_record<T: CrackleTask>(&mut self, task: T) -> crate::Result<TaskOutput<T::Output>> {
+    pub fn fire_and_record<T: CrackleTask>(
+        &mut self,
+        task: T,
+    ) -> crate::Result<TaskOutput<T::Output>> {
         if self.cooled {
             return Err(CrackleError::KilnCooled);
         }
@@ -147,7 +151,10 @@ impl Kiln {
     /// # Errors
     ///
     /// Returns the first error encountered. Already-fired tasks are still recorded.
-    pub fn fire_all<T: CrackleTask>(&mut self, tasks: Vec<T>) -> crate::Result<Vec<TaskOutput<T::Output>>> {
+    pub fn fire_all<T: CrackleTask>(
+        &mut self,
+        tasks: Vec<T>,
+    ) -> crate::Result<Vec<TaskOutput<T::Output>>> {
         tasks
             .into_iter()
             .map(|task| self.fire_and_record(task))
@@ -192,7 +199,8 @@ impl Kiln {
         }
 
         let labels: Vec<String> = self.entries.iter().map(|e| e.label.clone()).collect();
-        let metrics: Vec<Vec<(String, f64)>> = self.entries.iter().map(|e| e.all_metrics()).collect();
+        let metrics: Vec<Vec<(String, f64)>> =
+            self.entries.iter().map(|e| e.all_metrics()).collect();
 
         // Run each task's cool() phase — set cooled timestamps
         let cooled_ts = Timestamp::now();
@@ -201,11 +209,8 @@ impl Kiln {
         }
 
         if self.profile.detect_clustering {
-            let p = ClusteringPattern::detect(
-                &labels,
-                &metrics,
-                self.profile.rate.cluster_threshold(),
-            );
+            let p =
+                ClusteringPattern::detect(&labels, &metrics, self.profile.rate.cluster_threshold());
             patterns.extend(p);
         }
 
@@ -237,7 +242,11 @@ impl Kiln {
         }
 
         // Sort by confidence descending
-        patterns.sort_by(|a, b| b.confidence().partial_cmp(&a.confidence()).unwrap_or(std::cmp::Ordering::Equal));
+        patterns.sort_by(|a, b| {
+            b.confidence()
+                .partial_cmp(&a.confidence())
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
 
         patterns
     }

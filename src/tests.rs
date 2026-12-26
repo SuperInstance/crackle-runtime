@@ -1,32 +1,50 @@
 #[cfg(test)]
 mod tests {
-    use crate::*;
     use crate::patterns::{ClusteringPattern, CorrelationPattern};
+    use crate::*;
 
     // ── Test tasks ──
 
-    struct ConstTask { v: f64, lbl: String }
+    struct ConstTask {
+        v: f64,
+        lbl: String,
+    }
     impl ConstTask {
-        fn new(v: f64, lbl: &str) -> Self { ConstTask { v, lbl: lbl.to_string() } }
+        fn new(v: f64, lbl: &str) -> Self {
+            ConstTask {
+                v,
+                lbl: lbl.to_string(),
+            }
+        }
     }
     impl CrackleTask for ConstTask {
         type Output = f64;
         fn fire(&self) -> TaskOutput<Self::Output> {
             TaskOutput::new(self.v, vec![("value".into(), self.v)])
         }
-        fn label(&self) -> String { self.lbl.clone() }
+        fn label(&self) -> String {
+            self.lbl.clone()
+        }
     }
 
-    struct VecTask { v: Vec<f64>, lbl: String }
+    struct VecTask {
+        v: Vec<f64>,
+        lbl: String,
+    }
     impl CrackleTask for VecTask {
         type Output = Vec<f64>;
         fn fire(&self) -> TaskOutput<Self::Output> {
-            let metrics: Vec<(String, f64)> = self.v.iter().enumerate()
+            let metrics: Vec<(String, f64)> = self
+                .v
+                .iter()
+                .enumerate()
                 .map(|(i, v)| (format!("dim_{}", i), *v))
                 .collect();
             TaskOutput::new(self.v.clone(), metrics)
         }
-        fn label(&self) -> String { self.lbl.clone() }
+        fn label(&self) -> String {
+            self.lbl.clone()
+        }
     }
 
     // ── TaskOutput tests ──
@@ -151,13 +169,20 @@ mod tests {
 
     #[test]
     fn cooling_rate_correlation_thresholds() {
-        assert!(CoolingRate::Fast.correlation_threshold() < CoolingRate::Normal.correlation_threshold());
-        assert!(CoolingRate::Normal.correlation_threshold() < CoolingRate::Slow.correlation_threshold());
+        assert!(
+            CoolingRate::Fast.correlation_threshold() < CoolingRate::Normal.correlation_threshold()
+        );
+        assert!(
+            CoolingRate::Normal.correlation_threshold() < CoolingRate::Slow.correlation_threshold()
+        );
     }
 
     #[test]
     fn cooling_rate_min_tasks() {
-        assert!(CoolingRate::Fast.min_tasks_for_detection() < CoolingRate::Slow.min_tasks_for_detection());
+        assert!(
+            CoolingRate::Fast.min_tasks_for_detection()
+                < CoolingRate::Slow.min_tasks_for_detection()
+        );
     }
 
     // ── Kiln basic tests ──
@@ -263,7 +288,10 @@ mod tests {
         assert!(!patterns.is_empty());
         // a and b should cluster together
         let first = &patterns[0];
-        assert!(first.involved_tasks().contains(&"a".to_string()) || first.involved_tasks().contains(&"b".to_string()));
+        assert!(
+            first.involved_tasks().contains(&"a".to_string())
+                || first.involved_tasks().contains(&"b".to_string())
+        );
     }
 
     #[test]
@@ -280,11 +308,7 @@ mod tests {
 
     #[test]
     fn clustering_too_few() {
-        let patterns = ClusteringPattern::detect(
-            &["a".into()],
-            &[vec![("x".into(), 1.0)]],
-            1.0,
-        );
+        let patterns = ClusteringPattern::detect(&["a".into()], &[vec![("x".into(), 1.0)]], 1.0);
         assert!(patterns.is_empty());
     }
 
@@ -316,50 +340,31 @@ mod tests {
 
     #[test]
     fn correlation_perfect_positive() {
-        let pairs: Vec<(f64, f64)> = vec![
-            (1.0, 2.0),
-            (2.0, 4.0),
-            (3.0, 6.0),
-            (4.0, 8.0),
-            (5.0, 10.0),
-        ];
+        let pairs: Vec<(f64, f64)> =
+            vec![(1.0, 2.0), (2.0, 4.0), (3.0, 6.0), (4.0, 8.0), (5.0, 10.0)];
         let r = CorrelationPattern::pearson_correlation(&pairs);
         assert!((r - 1.0).abs() < 0.001);
     }
 
     #[test]
     fn correlation_perfect_negative() {
-        let pairs: Vec<(f64, f64)> = vec![
-            (1.0, 10.0),
-            (2.0, 8.0),
-            (3.0, 6.0),
-            (4.0, 4.0),
-            (5.0, 2.0),
-        ];
+        let pairs: Vec<(f64, f64)> =
+            vec![(1.0, 10.0), (2.0, 8.0), (3.0, 6.0), (4.0, 4.0), (5.0, 2.0)];
         let r = CorrelationPattern::pearson_correlation(&pairs);
         assert!((r + 1.0).abs() < 0.001);
     }
 
     #[test]
     fn correlation_no_correlation() {
-        let pairs: Vec<(f64, f64)> = vec![
-            (1.0, 1.0),
-            (2.0, -1.0),
-            (3.0, 1.0),
-            (4.0, -1.0),
-            (5.0, 1.0),
-        ];
+        let pairs: Vec<(f64, f64)> =
+            vec![(1.0, 1.0), (2.0, -1.0), (3.0, 1.0), (4.0, -1.0), (5.0, 1.0)];
         let r = CorrelationPattern::pearson_correlation(&pairs);
         assert!(r.abs() < 0.5);
     }
 
     #[test]
     fn correlation_constant_x() {
-        let pairs: Vec<(f64, f64)> = vec![
-            (1.0, 1.0),
-            (1.0, 2.0),
-            (1.0, 3.0),
-        ];
+        let pairs: Vec<(f64, f64)> = vec![(1.0, 1.0), (1.0, 2.0), (1.0, 3.0)];
         let r = CorrelationPattern::pearson_correlation(&pairs);
         assert!(r.abs() < 0.001);
     }
@@ -374,10 +379,12 @@ mod tests {
     #[test]
     fn correlation_detect_finds_strong() {
         let labels: Vec<String> = (0..5).map(|i| format!("t{}", i)).collect();
-        let metrics: Vec<Vec<(String, f64)>> = (0..5).map(|i| {
-            let x = i as f64;
-            vec![("a".into(), x), ("b".into(), x * 2.0)]
-        }).collect();
+        let metrics: Vec<Vec<(String, f64)>> = (0..5)
+            .map(|i| {
+                let x = i as f64;
+                vec![("a".into(), x), ("b".into(), x * 2.0)]
+            })
+            .collect();
         let patterns = CorrelationPattern::detect(&labels, &metrics, 0.7);
         assert!(!patterns.is_empty());
     }
@@ -398,10 +405,12 @@ mod tests {
     #[test]
     fn phase_transition_detects_shift() {
         let labels: Vec<String> = (0..6).map(|i| format!("t{}", i)).collect();
-        let metrics: Vec<Vec<(String, f64)>> = (0..6).map(|i| {
-            let v = if i < 3 { 1.0 } else { 10.0 };
-            vec![("x".into(), v)]
-        }).collect();
+        let metrics: Vec<Vec<(String, f64)>> = (0..6)
+            .map(|i| {
+                let v = if i < 3 { 1.0 } else { 10.0 };
+                vec![("x".into(), v)]
+            })
+            .collect();
         let patterns = PhaseTransitionPattern::detect(&labels, &metrics, 0.3);
         assert!(!patterns.is_empty());
     }
@@ -409,9 +418,7 @@ mod tests {
     #[test]
     fn phase_transition_no_shift() {
         let labels: Vec<String> = (0..6).map(|i| format!("t{}", i)).collect();
-        let metrics: Vec<Vec<(String, f64)>> = (0..6).map(|_| {
-            vec![("x".into(), 5.0)]
-        }).collect();
+        let metrics: Vec<Vec<(String, f64)>> = (0..6).map(|_| vec![("x".into(), 5.0)]).collect();
         let patterns = PhaseTransitionPattern::detect(&labels, &metrics, 0.3);
         assert!(patterns.is_empty());
     }
@@ -429,9 +436,9 @@ mod tests {
     #[test]
     fn conservation_detects_constant_sum() {
         let labels: Vec<String> = (0..5).map(|i| format!("t{}", i)).collect();
-        let metrics: Vec<Vec<(String, f64)>> = (0..5).map(|i| {
-            vec![("x".into(), 10.0 + i as f64 * 0.001)]
-        }).collect();
+        let metrics: Vec<Vec<(String, f64)>> = (0..5)
+            .map(|i| vec![("x".into(), 10.0 + i as f64 * 0.001)])
+            .collect();
         let patterns = ConservationPattern::detect(&labels, &metrics, 0.5);
         assert!(!patterns.is_empty());
     }
@@ -439,9 +446,9 @@ mod tests {
     #[test]
     fn conservation_high_variance() {
         let labels: Vec<String> = (0..5).map(|i| format!("t{}", i)).collect();
-        let metrics: Vec<Vec<(String, f64)>> = (0..5).map(|i| {
-            vec![("x".into(), (i * 100) as f64)]
-        }).collect();
+        let metrics: Vec<Vec<(String, f64)>> = (0..5)
+            .map(|i| vec![("x".into(), (i * 100) as f64)])
+            .collect();
         let patterns = ConservationPattern::detect(&labels, &metrics, 0.01);
         assert!(patterns.is_empty());
     }
@@ -472,8 +479,8 @@ mod tests {
 
     #[test]
     fn pattern_with_metric() {
-        let p = CracklePattern::new(PatternKind::Clustering, "x", vec![], 0.5)
-            .with_metric("foo", 42.0);
+        let p =
+            CracklePattern::new(PatternKind::Clustering, "x", vec![], 0.5).with_metric("foo", 42.0);
         assert_eq!(p.metrics().len(), 1);
     }
 
@@ -489,7 +496,10 @@ mod tests {
     #[test]
     fn pattern_kind_display() {
         assert_eq!(format!("{}", PatternKind::Clustering), "clustering");
-        assert_eq!(format!("{}", PatternKind::PhaseTransition), "phase transition");
+        assert_eq!(
+            format!("{}", PatternKind::PhaseTransition),
+            "phase transition"
+        );
         assert_eq!(format!("{}", PatternKind::Conservation), "conservation law");
         assert_eq!(format!("{}", PatternKind::Correlation), "correlation");
     }
@@ -512,12 +522,19 @@ mod tests {
 
     #[test]
     fn full_cycle_with_clustering() {
-        let mut kiln = Kiln::new(ThermalProfile::fast_cooling().without_correlations().without_conservation().without_phase_transitions());
+        let mut kiln = Kiln::new(
+            ThermalProfile::fast_cooling()
+                .without_correlations()
+                .without_conservation()
+                .without_phase_transitions(),
+        );
         kiln.add_entry("a", vec![("x".into(), 1.0), ("y".into(), 1.0)]);
         kiln.add_entry("b", vec![("x".into(), 1.1), ("y".into(), 1.1)]);
         kiln.add_entry("c", vec![("x".into(), 50.0), ("y".into(), 50.0)]);
         let patterns = kiln.cool();
-        assert!(patterns.iter().any(|p| p.kind() == &PatternKind::Clustering));
+        assert!(patterns
+            .iter()
+            .any(|p| p.kind() == &PatternKind::Clustering));
     }
 
     #[test]
@@ -526,13 +543,15 @@ mod tests {
             ThermalProfile::fast_cooling()
                 .without_clustering()
                 .without_correlations()
-                .without_phase_transitions()
+                .without_phase_transitions(),
         );
         for i in 0..5 {
             kiln.add_entry(format!("t{}", i), vec![("energy".into(), 100.0)]);
         }
         let patterns = kiln.cool();
-        assert!(patterns.iter().any(|p| p.kind() == &PatternKind::Conservation));
+        assert!(patterns
+            .iter()
+            .any(|p| p.kind() == &PatternKind::Conservation));
     }
 
     #[test]
@@ -541,17 +560,19 @@ mod tests {
             ThermalProfile::fast_cooling()
                 .without_clustering()
                 .without_conservation()
-                .without_phase_transitions()
+                .without_phase_transitions(),
         );
         for i in 0..5 {
             let x = i as f64;
-            kiln.add_entry(format!("t{}", i), vec![
-                ("a".into(), x),
-                ("b".into(), x * 3.0 + 1.0),
-            ]);
+            kiln.add_entry(
+                format!("t{}", i),
+                vec![("a".into(), x), ("b".into(), x * 3.0 + 1.0)],
+            );
         }
         let patterns = kiln.cool();
-        assert!(patterns.iter().any(|p| p.kind() == &PatternKind::Correlation));
+        assert!(patterns
+            .iter()
+            .any(|p| p.kind() == &PatternKind::Correlation));
     }
 
     #[test]
@@ -567,10 +588,10 @@ mod tests {
     fn patterns_sorted_by_confidence() {
         let mut kiln = Kiln::new(ThermalProfile::fast_cooling());
         for i in 0..5 {
-            kiln.add_entry(format!("t{}", i), vec![
-                ("a".into(), i as f64),
-                ("b".into(), i as f64 * 2.0),
-            ]);
+            kiln.add_entry(
+                format!("t{}", i),
+                vec![("a".into(), i as f64), ("b".into(), i as f64 * 2.0)],
+            );
         }
         let patterns = kiln.cool();
         for w in patterns.windows(2) {
@@ -584,8 +605,7 @@ mod tests {
     fn glazed_task_in_kiln() {
         let mut kiln = Kiln::new(ThermalProfile::fast_cooling());
         let task = ConstTask::new(5.0, "glazed");
-        let glazed = GlazeLayer::new(task)
-            .with_derived_metric("squared", |o| o.value * o.value);
+        let glazed = GlazeLayer::new(task).with_derived_metric("squared", |o| o.value * o.value);
 
         let output = kiln.fire_and_record(glazed).unwrap();
         assert_eq!(output.value, 5.0);
@@ -673,7 +693,10 @@ mod tests {
 
     #[test]
     fn task_fire_with_vec_output() {
-        let task = VecTask { v: vec![1.0, 2.0, 3.0], lbl: "vec".into() };
+        let task = VecTask {
+            v: vec![1.0, 2.0, 3.0],
+            lbl: "vec".into(),
+        };
         let out = task.fire();
         assert_eq!(out.value, vec![1.0, 2.0, 3.0]);
         assert_eq!(out.metrics.len(), 3);
@@ -682,9 +705,21 @@ mod tests {
     #[test]
     fn vec_task_in_kiln() {
         let mut kiln = Kiln::new(ThermalProfile::fast_cooling());
-        kiln.fire_and_record(VecTask { v: vec![1.0, 2.0], lbl: "v1".into() }).unwrap();
-        kiln.fire_and_record(VecTask { v: vec![1.1, 2.1], lbl: "v2".into() }).unwrap();
-        kiln.fire_and_record(VecTask { v: vec![10.0, 20.0], lbl: "v3".into() }).unwrap();
+        kiln.fire_and_record(VecTask {
+            v: vec![1.0, 2.0],
+            lbl: "v1".into(),
+        })
+        .unwrap();
+        kiln.fire_and_record(VecTask {
+            v: vec![1.1, 2.1],
+            lbl: "v2".into(),
+        })
+        .unwrap();
+        kiln.fire_and_record(VecTask {
+            v: vec![10.0, 20.0],
+            lbl: "v3".into(),
+        })
+        .unwrap();
         let patterns = kiln.cool();
         assert!(!patterns.is_empty());
     }
@@ -697,14 +732,26 @@ mod tests {
 
     #[test]
     fn thermal_profile_phase_sensitivity() {
-        assert!(CoolingRate::Fast.phase_transition_sensitivity() < CoolingRate::Normal.phase_transition_sensitivity());
-        assert!(CoolingRate::Normal.phase_transition_sensitivity() < CoolingRate::Slow.phase_transition_sensitivity());
+        assert!(
+            CoolingRate::Fast.phase_transition_sensitivity()
+                < CoolingRate::Normal.phase_transition_sensitivity()
+        );
+        assert!(
+            CoolingRate::Normal.phase_transition_sensitivity()
+                < CoolingRate::Slow.phase_transition_sensitivity()
+        );
     }
 
     #[test]
     fn thermal_profile_conservation_tolerance() {
-        assert!(CoolingRate::Fast.conservation_tolerance() > CoolingRate::Normal.conservation_tolerance());
-        assert!(CoolingRate::Normal.conservation_tolerance() > CoolingRate::Slow.conservation_tolerance());
+        assert!(
+            CoolingRate::Fast.conservation_tolerance()
+                > CoolingRate::Normal.conservation_tolerance()
+        );
+        assert!(
+            CoolingRate::Normal.conservation_tolerance()
+                > CoolingRate::Slow.conservation_tolerance()
+        );
     }
 
     // ── Information-theoretic Kiln method tests ──
@@ -721,10 +768,10 @@ mod tests {
         let mut kiln = Kiln::default_profile();
         for i in 0..10 {
             let x = i as f64;
-            kiln.add_entry(format!("t{}", i), vec![
-                ("a".into(), x),
-                ("b".into(), x * 2.0 + 1.0),
-            ]);
+            kiln.add_entry(
+                format!("t{}", i),
+                vec![("a".into(), x), ("b".into(), x * 2.0 + 1.0)],
+            );
         }
         let matrix = kiln.mi_matrix(5);
         assert_eq!(matrix.len(), 2);
@@ -773,7 +820,11 @@ mod tests {
         }
         let shifts = kiln.distribution_shift(10);
         assert!(!shifts.is_empty());
-        assert!(shifts[0].1 > 0.0, "KL should be positive, got {}", shifts[0].1);
+        assert!(
+            shifts[0].1 > 0.0,
+            "KL should be positive, got {}",
+            shifts[0].1
+        );
     }
 
     #[test]
@@ -807,7 +858,11 @@ mod tests {
         }
         let shifts = kiln.jsd_shift(10);
         assert!(!shifts.is_empty());
-        assert!(shifts[0].1 > 0.0, "JSD should be positive, got {}", shifts[0].1);
+        assert!(
+            shifts[0].1 > 0.0,
+            "JSD should be positive, got {}",
+            shifts[0].1
+        );
     }
 
     #[test]
@@ -831,7 +886,10 @@ mod tests {
     fn permutation_entropies_varying() {
         let mut kiln = Kiln::default_profile();
         for i in 0..20 {
-            kiln.add_entry(format!("t{}", i), vec![("x".into(), ((i * 17 + 3) % 97) as f64)]);
+            kiln.add_entry(
+                format!("t{}", i),
+                vec![("x".into(), ((i * 17 + 3) % 97) as f64)],
+            );
         }
         let pes = kiln.permutation_entropies(3);
         assert_eq!(pes.len(), 1);

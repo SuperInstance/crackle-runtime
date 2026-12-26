@@ -58,8 +58,7 @@ impl<T: CrackleTask> GlazeLayer<T> {
         name: impl Into<String>,
         compute: impl Fn(&TaskOutput<T::Output>) -> f64 + 'static,
     ) -> Self {
-        self.derived_metrics
-            .push((name.into(), Box::new(compute)));
+        self.derived_metrics.push((name.into(), Box::new(compute)));
         self
     }
 
@@ -152,7 +151,9 @@ impl<T: CrackleTask> Default for GlazeBatch<T> {
 mod tests {
     use super::*;
 
-    struct NumTask { v: f64 }
+    struct NumTask {
+        v: f64,
+    }
     impl CrackleTask for NumTask {
         type Output = f64;
         fn fire(&self) -> TaskOutput<Self::Output> {

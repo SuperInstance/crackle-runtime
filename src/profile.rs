@@ -1,6 +1,6 @@
-use std::time::Duration;
 #[cfg(feature = "serde")]
-use serde::{Serialize, Deserialize};
+use serde::{Deserialize, Serialize};
+use std::time::Duration;
 
 /// How fast the kiln cools — controls pattern sensitivity.
 ///

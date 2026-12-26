@@ -61,6 +61,10 @@ mod task;
 
 pub use error::{CrackleError, Result};
 pub use glaze::GlazeLayer;
+pub use information::{
+    entropy, joint_entropy, jsd, kl_divergence, mutual_information, permutation_entropy,
+    transfer_entropy,
+};
 pub use kiln::{Kiln, TaskEntry};
 pub use patterns::{
     ClusteringPattern, ConservationPattern, CorrelationPattern, CracklePattern, PatternKind,
@@ -68,10 +72,6 @@ pub use patterns::{
 };
 pub use profile::{CoolingRate, ThermalProfile};
 pub use task::{CrackleTask, TaskMetadata, TaskOutput, Timestamp};
-pub use information::{
-    entropy, joint_entropy, jsd, kl_divergence, mutual_information, permutation_entropy,
-    transfer_entropy,
-};
 
 #[cfg(test)]
 mod tests;
