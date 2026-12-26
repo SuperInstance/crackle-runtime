@@ -122,11 +122,9 @@ pub trait CrackleTask {
 
     /// Reflect on the task during cooling (optional).
     ///
-    /// Receive the output from firing and a snapshot of all completed task metrics.
-    /// Return any additional observations or modified metrics.
-    ///
-    /// The default implementation does nothing — many tasks don't need to
-    /// participate actively in cooling. The runtime detects patterns regardless.
+    /// Takes the output from firing and a snapshot of completed task metrics, and
+    /// returns further observations. [`Kiln`](crate::Kiln) does not call this
+    /// method: call it yourself if you use it.
     fn cool(
         &self,
         _output: &TaskOutput<Self::Output>,

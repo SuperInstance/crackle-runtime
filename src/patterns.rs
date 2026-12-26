@@ -54,7 +54,11 @@ impl CracklePattern {
             kind,
             description: description.into(),
             involved_tasks,
-            confidence: confidence.clamp(0.0, 1.0),
+            confidence: if confidence.is_nan() {
+                0.0
+            } else {
+                confidence.clamp(0.0, 1.0)
+            },
             metrics: vec![],
         }
     }
@@ -124,7 +128,8 @@ impl ClusteringPattern {
         }
 
         let mut patterns = Vec::new();
-        let n = task_labels.len();
+        let n = task_labels.len().min(task_metrics.len());
+        let task_metrics = &task_metrics[..n];
         let mut visited = vec![false; n];
 
         for i in 0..n {
@@ -219,7 +224,8 @@ impl PhaseTransitionPattern {
         task_metrics: &[Vec<(String, f64)>],
         sensitivity: f64,
     ) -> Vec<CracklePattern> {
-        let n = task_labels.len();
+        let n = task_labels.len().min(task_metrics.len());
+        let task_metrics = &task_metrics[..n];
         if n < 2 {
             return vec![];
         }
@@ -234,6 +240,7 @@ impl PhaseTransitionPattern {
                 .filter_map(|(i, m)| {
                     m.iter()
                         .find(|(n, _)| n == metric_name)
+                        .filter(|(_, v)| v.is_finite())
                         .map(|(_, v)| (i, *v))
                 })
                 .collect();
@@ -247,12 +254,13 @@ impl PhaseTransitionPattern {
             let second_half_avg =
                 values[mid..].iter().map(|(_, v)| v).sum::<f64>() / (values.len() - mid) as f64;
 
-            let global_avg = values.iter().map(|(_, v)| v).sum::<f64>() / values.len() as f64;
-            if global_avg.abs() < f64::EPSILON {
+            // The scale is the mean size of the values, so a mean of zero is no
+            // reason to miss a shift.
+            let scale = values.iter().map(|(_, v)| v.abs()).sum::<f64>() / values.len() as f64;
+            let shift = (second_half_avg - first_half_avg).abs() / scale;
+            if !shift.is_finite() {
                 continue;
             }
-
-            let shift = (second_half_avg - first_half_avg).abs() / global_avg.abs();
             if shift > sensitivity {
                 let involved: Vec<String> = values
                     .iter()
@@ -267,7 +275,7 @@ impl PhaseTransitionPattern {
                             shift * 100.0
                         ),
                         involved,
-                        (shift / sensitivity).min(1.0),
+                        1.0 - sensitivity / shift,
                     )
                     .with_metric("metric_name_hash", metric_name.len() as f64)
                     .with_metric("shift_magnitude", shift)
@@ -281,7 +289,7 @@ impl PhaseTransitionPattern {
     }
 
     fn collect_metric_names(metrics: &[Vec<(String, f64)>]) -> Vec<String> {
-        let mut names = std::collections::HashSet::new();
+        let mut names = std::collections::BTreeSet::new();
         for m in metrics {
             for (name, _) in m {
                 names.insert(name.clone());
@@ -291,19 +299,22 @@ impl PhaseTransitionPattern {
     }
 }
 
-/// Detector for conservation laws — metrics whose sum stays near-constant across tasks.
+/// Detector for near-constant metrics: a low spread relative to the mean. It
+/// does not show that any law holds.
 #[derive(Debug, Clone)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub struct ConservationPattern;
 
 impl ConservationPattern {
-    /// Detect conservation laws: metrics that sum to approximately the same value across task groups.
+    /// Report metrics whose standard deviation is below `tolerance` times the mean.
+    /// Non-finite values are ignored.
     pub fn detect(
         task_labels: &[String],
         task_metrics: &[Vec<(String, f64)>],
         tolerance: f64,
     ) -> Vec<CracklePattern> {
-        let n = task_labels.len();
+        let n = task_labels.len().min(task_metrics.len());
+        let task_metrics = &task_metrics[..n];
         if n < 2 {
             return vec![];
         }
@@ -318,6 +329,7 @@ impl ConservationPattern {
                 .filter_map(|(i, m)| {
                     m.iter()
                         .find(|(n, _)| n == metric_name)
+                        .filter(|(_, v)| v.is_finite())
                         .map(|(_, v)| (i, *v))
                 })
                 .collect();
@@ -334,7 +346,12 @@ impl ConservationPattern {
                 values.iter().map(|(_, v)| (v - avg).powi(2)).sum::<f64>() / values.len() as f64;
             let std_dev = variance.sqrt();
 
-            if avg.abs() > f64::EPSILON && std_dev / avg.abs() < tolerance {
+            let variation = if std_dev == 0.0 {
+                0.0
+            } else {
+                std_dev / avg.abs()
+            };
+            if variation < tolerance {
                 let involved: Vec<String> = values
                     .iter()
                     .map(|(idx, _)| task_labels[*idx].clone())
@@ -343,18 +360,18 @@ impl ConservationPattern {
                     CracklePattern::new(
                         PatternKind::Conservation,
                         format!(
-                            "metric '{}' is conserved across {} tasks (sum: {:.3}, std_dev: {:.3})",
+                            "metric '{}' is nearly constant across {} tasks (sum: {:.3}, std_dev: {:.3})",
                             metric_name,
                             involved.len(),
                             total,
                             std_dev
                         ),
                         involved,
-                        1.0 - (std_dev / avg.abs()).min(1.0),
+                        1.0 - variation.min(1.0),
                     )
                     .with_metric("total", total)
                     .with_metric("std_dev", std_dev)
-                    .with_metric("coefficient_of_variation", std_dev / avg.abs()),
+                    .with_metric("coefficient_of_variation", variation),
                 );
             }
         }
@@ -375,7 +392,8 @@ impl CorrelationPattern {
         task_metrics: &[Vec<(String, f64)>],
         threshold: f64,
     ) -> Vec<CracklePattern> {
-        let n = task_labels.len();
+        let n = task_labels.len().min(task_metrics.len());
+        let task_metrics = &task_metrics[..n];
         if n < 3 {
             return vec![];
         }
@@ -392,17 +410,22 @@ impl CorrelationPattern {
                 let name_a = &metric_names[i];
                 let name_b = &metric_names[j];
 
-                let pairs: Vec<(f64, f64)> = task_metrics
+                let found: Vec<(usize, (f64, f64))> = task_metrics
                     .iter()
-                    .filter_map(|m| {
+                    .enumerate()
+                    .filter_map(|(k, m)| {
                         let a = m.iter().find(|(n, _)| n == name_a).map(|(_, v)| *v);
                         let b = m.iter().find(|(n, _)| n == name_b).map(|(_, v)| *v);
                         match (a, b) {
-                            (Some(a), Some(b)) => Some((a, b)),
+                            (Some(a), Some(b)) if a.is_finite() && b.is_finite() => {
+                                Some((k, (a, b)))
+                            }
                             _ => None,
                         }
                     })
                     .collect();
+
+                let pairs: Vec<(f64, f64)> = found.iter().map(|f| f.1).collect();
 
                 if pairs.len() < 3 {
                     continue;
@@ -411,12 +434,12 @@ impl CorrelationPattern {
                 let corr = Self::pearson_correlation(&pairs);
                 if corr.abs() >= threshold {
                     let involved: Vec<String> =
-                        task_labels.iter().take(pairs.len()).cloned().collect();
+                        found.iter().map(|f| task_labels[f.0].clone()).collect();
                     patterns.push(
                         CracklePattern::new(
                             PatternKind::Correlation,
                             format!(
-                                "strong {} correlation between '{}' and '{}' (r = {:.3})",
+                                "{} correlation between '{}' and '{}' (r = {:.3})",
                                 if corr > 0.0 { "positive" } else { "negative" },
                                 name_a,
                                 name_b,
@@ -437,25 +460,33 @@ impl CorrelationPattern {
     }
 
     /// Compute Pearson correlation coefficient.
+    ///
+    /// 0.0 for fewer than two pairs or a constant column; NaN for non-finite input.
     pub fn pearson_correlation(pairs: &[(f64, f64)]) -> f64 {
-        let n = pairs.len() as f64;
-        if n < 2.0 {
+        if pairs.len() < 2 {
             return 0.0;
         }
-
-        let sum_x: f64 = pairs.iter().map(|(x, _)| x).sum();
-        let sum_y: f64 = pairs.iter().map(|(_, y)| y).sum();
-        let sum_xy: f64 = pairs.iter().map(|(x, y)| x * y).sum();
-        let sum_x2: f64 = pairs.iter().map(|(x, _)| x * x).sum();
-        let sum_y2: f64 = pairs.iter().map(|(_, y)| y * y).sum();
-
-        let numerator = n * sum_xy - sum_x * sum_y;
-        let denominator = ((n * sum_x2 - sum_x * sum_x) * (n * sum_y2 - sum_y * sum_y)).sqrt();
-
-        if denominator.abs() < f64::EPSILON {
+        if pairs.iter().any(|(x, y)| !x.is_finite() || !y.is_finite()) {
+            return f64::NAN;
+        }
+        // Each column is scaled to at most 1 in size, then centred on its mean.
+        let centred = |column: Vec<f64>| -> Vec<f64> {
+            let scale = column.iter().fold(0.0f64, |m, v| m.max(v.abs()));
+            if scale == 0.0 || column.iter().all(|&v| v == column[0]) {
+                return vec![0.0; column.len()];
+            }
+            let scaled: Vec<f64> = column.iter().map(|v| v / scale).collect();
+            let mean = scaled.iter().sum::<f64>() / scaled.len() as f64;
+            scaled.iter().map(|v| v - mean).collect()
+        };
+        let x = centred(pairs.iter().map(|p| p.0).collect());
+        let y = centred(pairs.iter().map(|p| p.1).collect());
+        let dot = |a: &[f64], b: &[f64]| a.iter().zip(b).map(|(a, b)| a * b).sum::<f64>();
+        let denominator = dot(&x, &x).sqrt() * dot(&y, &y).sqrt();
+        if denominator == 0.0 {
             0.0
         } else {
-            numerator / denominator
+            (dot(&x, &y) / denominator).clamp(-1.0, 1.0)
         }
     }
 }

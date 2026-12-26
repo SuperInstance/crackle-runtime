@@ -1,4 +1,5 @@
 #[cfg(test)]
+#[allow(clippy::module_inception)]
 mod tests {
     use crate::patterns::{ClusteringPattern, CorrelationPattern};
     use crate::*;
@@ -58,8 +59,8 @@ mod tests {
 
     #[test]
     fn task_output_new() {
-        let out = TaskOutput::new(3.14, vec![("pi".into(), 3.14)]);
-        assert_eq!(out.value, 3.14);
+        let out = TaskOutput::new(3.5, vec![("pi".into(), 3.5)]);
+        assert_eq!(out.value, 3.5);
         assert_eq!(out.metrics.len(), 1);
     }
 
@@ -268,7 +269,7 @@ mod tests {
     #[test]
     fn task_entry_all_metrics_fires_only() {
         let mut kiln = Kiln::default_profile();
-        kiln.fire_and_record(ConstTask::new(5.0, "t1"));
+        kiln.fire_and_record(ConstTask::new(5.0, "t1")).unwrap();
         let metrics = kiln.entries()[0].all_metrics();
         assert_eq!(metrics.len(), 1);
         assert_eq!(metrics[0].0, "value");
@@ -663,7 +664,7 @@ mod tests {
         kiln.add_entry("c", vec![("x".into(), -10.02)]);
         let patterns = kiln.cool();
         // Should handle negatives without panic
-        assert!(patterns.len() >= 0);
+        let _ = patterns;
     }
 
     #[test]

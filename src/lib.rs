@@ -51,6 +51,11 @@
 //! }
 //! ```
 
+/// Compiles the README examples.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+pub struct ReadmeDoctests;
+
 mod error;
 mod glaze;
 mod information;
@@ -74,4 +79,8 @@ pub use profile::{CoolingRate, ThermalProfile};
 pub use task::{CrackleTask, TaskMetadata, TaskOutput, Timestamp};
 
 #[cfg(test)]
+#[allow(clippy::module_inception)]
 mod tests;
+
+#[cfg(test)]
+mod repair_tests;

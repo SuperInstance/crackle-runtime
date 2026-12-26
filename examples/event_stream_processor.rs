@@ -7,7 +7,7 @@
 //! with throughput, latency, and error metrics.
 
 use crackle_runtime::{CrackleTask, Kiln, TaskOutput, ThermalProfile};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 /// An event being processed through the stream processor.
 struct ProcessedEvent {
